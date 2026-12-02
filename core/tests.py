@@ -41,11 +41,13 @@ def process_pdf(file_path: str, option: int) -> None:
 
     elif option == 2:
         text = extract_pdf_text(file_path)
-        patterns = load_regex_patterns('../data/faturas/faturas_edp.csv')
+        patterns = load_regex_patterns('../data/faturas/edp/Padrão.csv')
         extracted_data = extract_fields_from_text(text, patterns)
         for key, value in extracted_data.items():
             print(f'{key}: {value}')
 
-files = []
+files = [
+    '../data/pdfs/grupo_1/SOR2026101199045.pdf'
+]
 
-process_pdf(files[...], 2)
+process_pdf(files[0], 1)

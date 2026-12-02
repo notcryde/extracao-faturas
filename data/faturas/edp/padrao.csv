@@ -1,0 +1,8 @@
+field_name,regex_pattern,origem
+num_fatura,\d{26}(\d{8}),texto
+uc,"(\d[\d.]{5,}-\d{2})",texto
+medidor,MEDIDOR:\s*0*(\d+),texto
+valor,"(?:(?:\d{2}/\d{2}/\d{4})\s+|TOTAL\s+)([\d.\s]+,\s*\d{2})",texto
+consumo,"Consumo kWh\s*(\d+[\s\d]*),\d+",texto
+vencimento,(?:MEDIDOR:|CEP:)\s*.*?\s*(\d{2}/\d{2}/\d{4}),texto
+retencao,"Retenção Imposto de Renda\s+(?:\d+,\d{4}\s+)?(\d+[\s\d]*,[\s\d]+)",texto

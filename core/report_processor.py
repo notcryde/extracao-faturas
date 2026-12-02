@@ -2,29 +2,19 @@ import os
 import io
 import pandas as pd
 
+from core.data_manager import FICHAS, load_identifiers, parse_currency, resolve_path
+
 def generate_report(processed_dataframe, utility_company, location, mes_competencia, tipo_debito, conta):
     try:
-        utility_lower = utility_company.lower()
-        location_mapped = 'centros' if location == 'Centros Comunitários' else 'sedis'
-        
-        fichas_path = f'data/fichas/fichas_{utility_lower}_{location_mapped}.csv'
-        identificadores_path = f'data/identificadores/identificadores_{utility_lower}_{location_mapped}.csv'
-        dotacoes_path = 'data/dotacoes/dotacoes.csv'
+        fichas_path = resolve_path(FICHAS, utility_company)
         
         if not os.path.exists(fichas_path):
             raise FileNotFoundError(f'O arquivo de fichas não foi encontrado no caminho: {fichas_path}')
-        if not os.path.exists(identificadores_path):
-            raise FileNotFoundError(f'O arquivo de identificadores não foi encontrado no caminho: {identificadores_path}')
-        if not os.path.exists(dotacoes_path):
-            raise FileNotFoundError(f'O arquivo de dotações não foi encontrado no caminho: {dotacoes_path}')
             
-        fichas_dataframe = pd.read_csv(fichas_path)
-        identificadores_dataframe = pd.read_csv(identificadores_path)
-        dotacoes_dataframe = pd.read_csv(dotacoes_path)
+        fichas_dataframe = pd.read_csv(fichas_path, dtype={'dotacao': str})
+        identificadores_dataframe = load_identifiers(utility_company, location)
         
         fichas_dataframe.columns = fichas_dataframe.columns.str.strip().str.lower()
-        identificadores_dataframe.columns = identificadores_dataframe.columns.str.strip().str.lower()
-        dotacoes_dataframe.columns = dotacoes_dataframe.columns.str.strip().str.lower()
         
         identifier_column = 'uc' if utility_company == 'EDP' else 'rgi'
         
@@ -33,18 +23,9 @@ def generate_report(processed_dataframe, utility_company, location, mes_competen
         
         merged_dataframe = pd.merge(processed_dataframe, identificadores_dataframe, on=identifier_column, how='inner')
         final_dataframe = pd.merge(merged_dataframe, fichas_dataframe, on=['ficha', 'acao'], how='inner')
-        final_dataframe = pd.merge(final_dataframe, dotacoes_dataframe, on='ficha', how='inner')
+        final_dataframe = final_dataframe[final_dataframe['dotacao'].fillna('').astype(str).str.strip() != '']
         
-        def clean_currency(value):
-            if pd.isna(value) or str(value).strip() == '':
-                return 0.0
-            cleaned_string = str(value).replace('.', '').replace(',', '.')
-            try:
-                return float(cleaned_string)
-            except ValueError:
-                return 0.0
-                
-        final_dataframe['valor_liquido_float'] = final_dataframe['valor'].apply(clean_currency)
+        final_dataframe['valor_liquido_float'] = final_dataframe['valor'].apply(parse_currency)
         
         retencao_key = None
         for col in final_dataframe.columns:
@@ -53,7 +34,7 @@ def generate_report(processed_dataframe, utility_company, location, mes_competen
                 break
                 
         if retencao_key:
-            final_dataframe['ir_float'] = final_dataframe[retencao_key].apply(clean_currency)
+            final_dataframe['ir_float'] = final_dataframe[retencao_key].apply(parse_currency)
         else:
             final_dataframe['ir_float'] = 0.0
             
