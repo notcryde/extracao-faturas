@@ -1,0 +1,8 @@
+field_name,regex_pattern,origem
+num_fatura,\b(SOR\d+)\b,texto
+rgi,Pde/Rgi:\s*(\d+),texto
+hidrometro,Hidrômetro:\s*([A-Z0-9]+),texto
+valor,"TOTAL:\s*R\$\s*\**\s*(\d{1,3}(?:\.\d{3})*,\d{2})",texto
+consumo,Água:\s*\d{2}/\d{2}/\d{2}\s+\d+\s+\d{2}/\d{2}/\d{2}\s+\d+\s+(\d+)\s,texto
+vencimento,VENCIMENTO:\s*(\d{2}/\d{2}/\d{4}),texto
+retencao,"Retenção:\s*[\d,]+%\s*(\d{1,3}(?:\.\d{3})*,\d{2})",texto
