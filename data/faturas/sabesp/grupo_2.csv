@@ -1,6 +1,7 @@
 field_name,regex_pattern,origem
 num_fatura,(?i)^(.+?)\.pdf$,arquivo
 rgi,"Nº DO FORNECIMENTO VENCIMENTO.*\n\d+\s+(\d{9,10})\d{3}\s+\d{2}/\d{2}/\d{4}",texto
+fornecimento,"Nº DO FORNECIMENTO VENCIMENTO.*\n\d+\s+(\d+)\s+\d{2}/\d{2}/\d{4}",texto
 hidrometro,Nº HIDRÔMETRO\s*\n.*?DE CONSUMO\s+([A-Z0-9]+),texto
 valor,"TOTAL A PAGAR\s*\n\d{2}/\d{4}\s+R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})",texto
 consumo,CONSUMO FATURADO\s*\n\d+\s+DIAS\s+(\d+)\s*m³,texto

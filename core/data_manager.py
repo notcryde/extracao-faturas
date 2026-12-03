@@ -16,6 +16,8 @@ DEBITO_COLUMN = 'debito_automatico'
 FLAG_COLUMNS = [CENTRO_COLUMN, DEBITO_COLUMN]
 FLAG_ALIASES = {'S': 'SIM', 'N': 'NÃO', 'NAO': 'NÃO'}
 
+SUPPLY_COLUMN = 'fornecimento'
+
 SOURCE_COLUMN = 'origem'
 SOURCE_TEXT = 'texto'
 SOURCE_FILE = 'arquivo'
@@ -30,9 +32,11 @@ MODELS = 'modelos'
 TABLES = {
     IDENTIFIERS: {
         'label': 'Identificadores',
-        'description': 'Cada UC/RGI com a ficha e ação a que pertence, se é de centro comunitário e se tem débito automático.',
+        'description': 'Cada UC/RGI com a ficha e ação a que pertence, se é de centro comunitário e se tem débito automático. '
+                       'Na Sabesp, o fornecimento identifica a fatura quando o RGI não aparece no PDF.',
         'path': 'data/identificadores/identificadores_{utility}.csv',
         'editable': True,
+        'optional': [SUPPLY_COLUMN],
     },
     FICHAS: {
         'label': 'Fichas',
@@ -66,6 +70,16 @@ def identifier_column(utility):
     return 'uc' if utility == 'EDP' else 'rgi'
 
 
+def supply_column(utility):
+    """Identificador alternativo, usado quando o principal não aparece na fatura (ex.: Sabesp grupo 2, que só mostra o fornecimento)."""
+    return SUPPLY_COLUMN if utility == 'Sabesp' else None
+
+
+def identifier_fields(utility):
+    """Campos que identificam a fatura, em ordem de prioridade."""
+    return [column for column in (identifier_column(utility), supply_column(utility)) if column]
+
+
 def normalize_identifier(value):
     return re.sub(r'[\s.-]', '', str(value)).lstrip('0')
 
@@ -95,7 +109,7 @@ def required_invoice_fields(utility):
 
 def table_columns(table, utility=None):
     if table == IDENTIFIERS:
-        return ['ficha', 'acao', identifier_column(utility)] + FLAG_COLUMNS
+        return ['ficha', 'acao'] + identifier_fields(utility) + FLAG_COLUMNS
     return TABLES[table]['columns']
 
 
@@ -116,7 +130,8 @@ def load_identifiers(utility, location, tipo_debito=None):
     path = resolve_path(IDENTIFIERS, utility)
     if not os.path.exists(path):
         raise FileNotFoundError(f'O arquivo de identificadores não foi encontrado no caminho: {path}')
-    dataframe = pd.read_csv(path)
+    # Identificadores como texto: lidos como número, um fornecimento vazio vira NaN e transforma a coluna em float.
+    dataframe = pd.read_csv(path, dtype={column: str for column in identifier_fields(utility)})
     dataframe.columns = dataframe.columns.str.strip().str.lower()
 
     filters = {CENTRO_COLUMN: centro_flag(location)}
@@ -128,6 +143,10 @@ def load_identifiers(utility, location, tipo_debito=None):
             raise ValueError(f'A coluna "{column}" não foi encontrada em {path}')
         flags = dataframe[column].fillna('').astype(str).str.strip().str.upper()
         dataframe = dataframe[flags == expected]
+
+    for column in identifier_fields(utility):
+        if column in dataframe.columns:
+            dataframe[column] = dataframe[column].fillna('').str.strip()
 
     return dataframe.drop(columns=[c for c in FLAG_COLUMNS if c in dataframe.columns]).reset_index(drop=True)
 
@@ -185,13 +204,19 @@ def extract_fields(patterns, text, file_name):
 
 
 def detect_model(layout_models, text, file_name, utility):
-    """Escolhe o modelo do layout que extrai mais campos obrigatórios e, no desempate, mais campos do texto do PDF."""
+    """Escolhe o modelo do layout que extrai mais campos obrigatórios e, no desempate, mais campos do texto do PDF.
+
+    O identificador conta como extraído se qualquer um dos campos de identificação (ex.: RGI ou fornecimento) foi lido.
+    """
     required = set(required_invoice_fields(utility))
+    id_fields = set(identifier_fields(utility))
 
     def score(item):
         _, (patterns, fields) = item
         from_text = set(patterns.loc[patterns[SOURCE_COLUMN] == SOURCE_TEXT, 'field_name'])
         filled = {name for name, value in fields.items() if value}
+        if filled & id_fields:
+            filled.add(identifier_column(utility))
         return len(filled & required), len(filled & from_text)
 
     candidates = {
@@ -258,11 +283,15 @@ def validate_table(table, dataframe, utility):
         errors.append(f'Registros repetidos: {", ".join(values)}.')
 
     if table == IDENTIFIERS:
-        id_column = identifier_column(utility)
-        normalized = dataframe[id_column].map(normalize_identifier)
-        invalid = dataframe.index[(dataframe[id_column] != '') & ~normalized.str.fullmatch(r'\d+')].tolist()
-        if invalid:
-            warnings.append(f'{column_label(id_column)} com caracteres que não são números (linha {_rows(invalid)}).')
+        for column in identifier_fields(utility):
+            normalized = dataframe[column].map(normalize_identifier)
+            invalid = dataframe.index[(dataframe[column] != '') & ~normalized.str.fullmatch(r'\d+')].tolist()
+            if invalid:
+                warnings.append(f'{column_label(column)} com caracteres que não são números (linha {_rows(invalid)}).')
+
+        supply = supply_column(utility)
+        if supply:
+            errors.extend(_identifier_conflicts(dataframe, identifier_column(utility), supply))
 
         for column in FLAG_COLUMNS:
             errors.extend(_invalid_options(dataframe, column, FLAG_OPTIONS))
@@ -287,6 +316,26 @@ def save_table(table, dataframe, utility, model=None):
     temporary_path = f'{path}.tmp'
     dataframe.to_csv(temporary_path, index=False, encoding='utf-8', lineterminator='\n')
     os.replace(temporary_path, path)
+
+
+def _identifier_conflicts(dataframe, id_column, supply):
+    """O fornecimento só serve de alternativa se apontar para um único registro, sem colidir com o RGI de outro."""
+    errors = []
+    supplies = dataframe[supply].map(normalize_identifier)
+    filled = supplies != ''
+
+    repeated = sorted(set(dataframe.loc[filled & supplies.duplicated(keep=False), supply]))
+    if repeated:
+        errors.append(f'{column_label(supply)} repetido: {", ".join(repeated)}.')
+
+    ids = dataframe[id_column].map(normalize_identifier)
+    clashes = [
+        index for index in dataframe.index[filled]
+        if (ids[ids.index != index] == supplies[index]).any()
+    ]
+    if clashes:
+        errors.append(f'{column_label(supply)} igual ao {column_label(id_column)} de outro registro (linha {_rows(clashes)}).')
+    return errors
 
 
 def _invalid_options(dataframe, column, options):

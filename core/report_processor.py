@@ -2,7 +2,7 @@ import os
 import io
 import pandas as pd
 
-from core.data_manager import FICHAS, load_identifiers, parse_currency, resolve_path
+from core.data_manager import FICHAS, identifier_column as utility_identifier_column, load_identifiers, normalize_identifier, parse_currency, resolve_path
 
 def generate_report(processed_dataframe, utility_company, location, mes_competencia, tipo_debito, conta):
     try:
@@ -16,10 +16,13 @@ def generate_report(processed_dataframe, utility_company, location, mes_competen
         
         fichas_dataframe.columns = fichas_dataframe.columns.str.strip().str.lower()
         
-        identifier_column = 'uc' if utility_company == 'EDP' else 'rgi'
+        identifier_column = utility_identifier_column(utility_company)
         
-        processed_dataframe[identifier_column] = processed_dataframe[identifier_column].astype(str).str.strip()
-        identificadores_dataframe[identifier_column] = identificadores_dataframe[identifier_column].astype(str).str.strip()
+        processed_dataframe = processed_dataframe.copy()
+        processed_dataframe[identifier_column] = processed_dataframe[identifier_column].map(normalize_identifier)
+        identificadores_dataframe[identifier_column] = identificadores_dataframe[identifier_column].map(normalize_identifier)
+        # Só a chave e a ficha/ação: as demais colunas do cadastro (ex.: fornecimento) já vêm da fatura e duplicariam no merge.
+        identificadores_dataframe = identificadores_dataframe[[identifier_column, 'ficha', 'acao']]
         
         merged_dataframe = pd.merge(processed_dataframe, identificadores_dataframe, on=identifier_column, how='inner')
         final_dataframe = pd.merge(merged_dataframe, fichas_dataframe, on=['ficha', 'acao'], how='inner')

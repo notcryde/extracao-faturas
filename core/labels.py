@@ -10,6 +10,7 @@ COLUMN_LABELS = {
     'af': 'AF',
     'uc': 'UC',
     'rgi': 'RGI',
+    'fornecimento': 'Fornecimento',
     'eh_centro_comunitario': 'É centro comunitário?',
     'debito_automatico': 'Débito automático?',
     # Campos extraídos das faturas
@@ -25,6 +26,7 @@ COLUMN_LABELS = {
     'arquivo': 'Arquivo',
     'identificador': 'Identificador',
     'motivo': 'Motivo',
+    'observacao': 'Observação',
 }
 
 MODEL_LABELS = {

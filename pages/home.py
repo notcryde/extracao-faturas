@@ -5,7 +5,7 @@ from datetime import date
 
 import streamlit as st
 
-from core.csv_processor import EXPECTED_REASONS, ProcessingResult, process_csv
+from core.csv_processor import EXPECTED_REASONS, REASON_OTHER_DEBIT, REASON_OTHER_LOCATION, ProcessingResult, process_csv, spreadsheet_dataframe
 from core.data_manager import DEBIT_TYPES, LOCATIONS, UTILITIES, layout_models, list_layouts, parse_currency
 from core.labels import model_label, with_labels
 from core.report_processor import generate_report
@@ -197,7 +197,7 @@ def _process(request, faturas):
             output.zip = generate_zip(result.invoices, faturas, request.concessionaria, request.local)
     else:
         # utf-8-sig: o Excel só reconhece os acentos dos cabeçalhos com o BOM.
-        output.spreadsheet = with_labels(result.invoices).to_csv(index=False).encode('utf-8-sig')
+        output.spreadsheet = spreadsheet_dataframe(result.invoices, request.concessionaria).to_csv(index=False).encode('utf-8-sig')
     return output
 
 
@@ -219,13 +219,16 @@ def _show_output(output):
         metric_columns[2].metric('Valor total', _brl(total_value))
         metric_columns[3].metric('Pendências', len(problems) + len(result.missing))
 
-        if problems.empty and result.missing.empty:
-            st.success('Conferência ok: todas as faturas foram reconhecidas e todos os identificadores cadastrados para esta seleção têm fatura.', icon=':material/check_circle:')
-        else:
+        if not problems.empty or not result.missing.empty:
             st.error('Há pendências na conferência. Verifique antes de usar o resultado.', icon=':material/error:')
+        elif result.invoices.empty:
+            st.warning(_empty_selection_message(request, others), icon=':material/warning:')
+        else:
+            st.success('Conferência ok: todas as faturas foram reconhecidas e todos os identificadores cadastrados para esta seleção têm fatura.', icon=':material/check_circle:')
 
         if result.invoices.empty:
-            st.warning('Nenhuma fatura do lote corresponde aos identificadores desta seleção, então nenhum arquivo foi gerado.')
+            if not problems.empty or not result.missing.empty:
+                st.warning('Nenhuma fatura do lote corresponde aos identificadores desta seleção, então nenhum arquivo foi gerado.')
         else:
             _downloads(output)
 
@@ -235,12 +238,32 @@ def _show_output(output):
         if not result.missing.empty:
             with st.expander(f'{len(result.missing)} identificador(es) cadastrado(s) sem fatura no lote', expanded=True, icon=':material/search_off:'):
                 st.dataframe(with_labels(result.missing), hide_index=True, width='stretch')
+        if not result.notices.empty:
+            with st.expander(f'{len(result.notices)} fatura(s) incluída(s) para conferir o identificador', icon=':material/info:'):
+                st.caption('Estas faturas entraram no resultado, mas foram reconhecidas pelo fornecimento ou têm fornecimento diferente do cadastro.')
+                st.dataframe(with_labels(result.notices), hide_index=True, width='stretch')
         if not others.empty:
             with st.expander(f'{len(others)} fatura(s) de outro local ou tipo de débito (não entram nesta seleção)', icon=':material/filter_alt:'):
                 st.dataframe(with_labels(others), hide_index=True, width='stretch')
         if not result.invoices.empty:
             with st.expander(f'Faturas incluídas ({len(result.invoices)})', expanded=not request.is_report, icon=':material/table:'):
-                st.dataframe(with_labels(result.invoices), hide_index=True, width='stretch')
+                # Na saída Planilha, mostra exatamente o que vai no CSV; no relatório, a extração completa (com o PDF de origem).
+                table = with_labels(result.invoices) if request.is_report else spreadsheet_dataframe(result.invoices, request.concessionaria)
+                st.dataframe(table, hide_index=True, width='stretch')
+
+
+def _empty_selection_message(request, others):
+    """Explica por que nada foi gerado quando todas as faturas são de outra seleção (local ou tipo de débito)."""
+    selection = request.local + (f', débito {request.tipo_debito}' if request.is_report else '')
+    counts = others['motivo'].value_counts()
+    details = []
+    if counts.get(REASON_OTHER_DEBIT):
+        details.append(f'{counts[REASON_OTHER_DEBIT]} de outro tipo de débito')
+    if counts.get(REASON_OTHER_LOCATION):
+        details.append(f'{counts[REASON_OTHER_LOCATION]} de outro local')
+    breakdown = f': {" e ".join(details)}' if details else ''
+    return (f'Nenhuma fatura do lote é de {selection}{breakdown}. Nenhum arquivo foi gerado; '
+            'confira se o local e o tipo de débito escolhidos estão certos.')
 
 
 def _downloads(output):
